@@ -1,0 +1,20 @@
+{
+  "name": "@uniswapv2-indexer/db",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+   
+  },
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "@uniswapv2-indexer/logger": "*"
+  },
+  "devDependencies": {
+    "prisma": "^5.22.0",
+    "typescript": "^5.3.3"
+  }
+}

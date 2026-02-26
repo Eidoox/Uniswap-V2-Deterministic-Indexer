@@ -1,0 +1,23 @@
+{
+  "name": "bullmq",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsc --watch"
+  },
+  "dependencies": {
+    "bullmq": "^5.0.0",
+    "ioredis": "^5.3.2",
+    "@uniswapv2-indexer/config": "*",
+    "@uniswapv2-indexer/constants": "*",
+    "@uniswapv2-indexer/db": "*",
+    "@uniswapv2-indexer/logger": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  }
+}

@@ -1,0 +1,274 @@
+// Uniswap V2 indexer – canonical chain, reorg-safe, backfill + realtime.
+// PostgreSQL only; bytea via Bytes @db.ByteA.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+
+model Block {
+  chain_id   Int      @db.SmallInt
+  blockNumber     BigInt  
+  blockHash       Bytes    @db.ByteA
+  parentBlockHash Bytes   @db.ByteA
+  timestamp  Int
+  canonical  Boolean  @default(true)
+  status     String   @default("PENDING") // PENDING | SAFE
+
+  @@id([chain_id, blockNumber, blockHash])
+  @@index([chain_id, blockNumber])
+  @@map("blocks")
+}
+
+
+model IndexerState {
+  chain_id       Int     @id @db.SmallInt
+  start_block    BigInt
+  confirmations  Int
+  tip            BigInt  @default(0)   // latest observed head
+  safe_head      BigInt  @default(0)    // tip - confirmations
+  planned_head   BigInt  @default(0)    // highest enqueued
+  indexed_head   BigInt  @default(0)    // highest contiguous applied
+  ingested_head  BigInt  @default(0)    // raw logs stored (optional pipeline)
+  applied_head   BigInt  @default(0)    // state applied (optional)
+  updated_at     DateTime @updatedAt
+
+  @@map("indexer_state")
+}
+
+
+model RangeCoverage {
+  id          BigInt   @id @default(autoincrement())
+  chain_id    Int      @db.SmallInt
+  kind        String   // FACTORY_LOGS | PAIR_LOGS | APPLY_STATE | LP_TRANSFERS
+  from_block  BigInt
+  to_block    BigInt
+  status      String   // PENDING | RUNNING | DONE | FAILED
+  attempts    Int      @default(0)
+  error       String?
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@unique([chain_id, kind, from_block, to_block])
+  @@map("range_coverage")
+}
+
+
+model Token {
+  chain_id     Int      @db.SmallInt
+  address     Bytes    @db.ByteA
+  symbol      String?
+  name        String?
+  decimals    Int?
+  total_supply Decimal? @db.Decimal(78, 0)
+  is_verified  Boolean  @default(false)
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  pairs_as_token0 Pair[] @relation("PairToken0")
+  pairs_as_token1 Pair[] @relation("PairToken1")
+
+  @@id([chain_id, address])
+  @@index([chain_id, symbol])
+  @@map("tokens")
+}
+
+
+model Pair {
+  chain_id             Int      @db.SmallInt
+  address              Bytes    @db.ByteA
+  factory_address      Bytes    @db.ByteA
+  token0               Bytes    @db.ByteA
+  token1               Bytes    @db.ByteA
+  created_block_number BigInt
+  created_block_hash   Bytes    @db.ByteA
+  created_tx_hash      Bytes    @db.ByteA
+  created_log_index    Int
+  canonical            Boolean  @default(true)
+  created_at           DateTime @default(now())
+
+  token0_ref Token @relation("PairToken0", fields: [chain_id, token0], references: [chain_id, address])
+  token1_ref Token @relation("PairToken1", fields: [chain_id, token1], references: [chain_id, address])
+  pair_syncs         PairSync[]
+  pair_swaps         PairSwap[]
+  pair_mints         PairMint[]
+  pair_burns         PairBurn[]
+  pair_latest        PairLatest?
+  pair_state_snapshots PairStateSnapshot[]
+
+  @@id([chain_id, address])
+  @@map("pairs")
+}
+
+model RawLog {
+  chain_id     Int      @db.SmallInt
+  block_number BigInt
+  block_hash   Bytes    @db.ByteA
+  tx_hash      Bytes    @db.ByteA
+  tx_index     Int?
+  log_index    Int
+  address      Bytes    @db.ByteA
+  topic0       Bytes    @db.ByteA
+  topic1       Bytes?   @db.ByteA
+  topic2       Bytes?   @db.ByteA
+  topic3       Bytes?   @db.ByteA
+  data         Bytes    @db.ByteA
+  canonical    Boolean  @default(true)
+  inserted_at  DateTime @default(now())
+
+  @@unique([chain_id, block_hash, tx_hash, log_index])
+  @@index([chain_id, block_number])
+  @@index([chain_id, address, block_number])
+  @@index([chain_id, topic0, block_number])
+  @@index([chain_id, canonical, block_number])
+  @@map("raw_logs")
+}
+
+
+model PairSync {
+  chain_id      Int      @db.SmallInt
+  pair_address  Bytes    @db.ByteA
+  block_number  BigInt
+  block_hash    Bytes    @db.ByteA
+  tx_hash       Bytes    @db.ByteA
+  tx_index      Int?
+  log_index     Int
+  timestamp     Int
+  canonical     Boolean  @default(true)
+  reserve0      Decimal  @db.Decimal(78, 0)
+  reserve1      Decimal  @db.Decimal(78, 0)
+
+  pair Pair @relation(fields: [chain_id, pair_address], references: [chain_id, address])
+
+  @@unique([chain_id, block_hash, tx_hash, log_index])
+  @@map("pair_syncs")
+}
+
+model PairSwap {
+  chain_id      Int      @db.SmallInt
+  pair_address  Bytes    @db.ByteA
+  block_number  BigInt
+  block_hash    Bytes    @db.ByteA
+  tx_hash       Bytes    @db.ByteA
+  tx_index      Int?
+  log_index     Int
+  timestamp     Int
+  canonical     Boolean  @default(true)
+  sender        Bytes    @db.ByteA
+  to            Bytes    @db.ByteA
+  amount0_in    Decimal  @db.Decimal(78, 0)
+  amount1_in    Decimal  @db.Decimal(78, 0)
+  amount0_out   Decimal  @db.Decimal(78, 0)
+  amount1_out   Decimal  @db.Decimal(78, 0)
+  price0        Decimal? @db.Decimal(78, 18)
+  price1        Decimal? @db.Decimal(78, 18)
+  amount_usd    Decimal? @db.Decimal(78, 18)
+  router        Bytes?   @db.ByteA
+  aggregator    Bytes?   @db.ByteA
+
+  pair Pair @relation(fields: [chain_id, pair_address], references: [chain_id, address])
+
+  @@unique([chain_id, block_hash, tx_hash, log_index])
+
+  @@index([chain_id, sender])
+  @@index([chain_id, to])
+  @@map("pair_swaps")
+}
+
+model PairMint {
+  chain_id      Int      @db.SmallInt
+  pair_address  Bytes    @db.ByteA
+  block_number  BigInt
+  block_hash    Bytes    @db.ByteA
+  tx_hash       Bytes    @db.ByteA
+  tx_index      Int?
+  log_index     Int
+  timestamp     Int
+  canonical     Boolean  @default(true)
+  sender        Bytes    @db.ByteA
+  amount0       Decimal  @db.Decimal(78, 0)
+  amount1       Decimal  @db.Decimal(78, 0)
+
+  pair Pair @relation(fields: [chain_id, pair_address], references: [chain_id, address])
+
+  @@unique([chain_id, block_hash, tx_hash, log_index])
+  @@index([chain_id, pair_address, block_number])
+  @@index([chain_id, tx_hash])
+  @@map("pair_mints")
+}
+
+model PairBurn {
+  chain_id      Int      @db.SmallInt
+  pair_address  Bytes    @db.ByteA
+  block_number  BigInt
+  block_hash    Bytes    @db.ByteA
+  tx_hash       Bytes    @db.ByteA
+  tx_index      Int?
+  log_index     Int
+  timestamp     Int
+  canonical     Boolean  @default(true)
+  sender        Bytes    @db.ByteA
+  to            Bytes    @db.ByteA
+  amount0       Decimal  @db.Decimal(78, 0)
+  amount1       Decimal  @db.Decimal(78, 0)
+
+  pair Pair @relation(fields: [chain_id, pair_address], references: [chain_id, address])
+
+  @@unique([chain_id, block_hash, tx_hash, log_index])
+  @@index([chain_id, pair_address, block_number])
+  @@index([chain_id, tx_hash])
+  @@map("pair_burns")
+}
+
+
+model PairLatest {
+  chain_id      Int      @db.SmallInt
+  pair_address  Bytes    @db.ByteA
+  block_number  BigInt
+  block_hash    Bytes    @db.ByteA
+  timestamp     Int
+  reserve0      Decimal  @db.Decimal(78, 0)
+  reserve1      Decimal  @db.Decimal(78, 0)
+  price0        Decimal? @db.Decimal(78, 18)
+  price1        Decimal? @db.Decimal(78, 18)
+  tvl_usd       Decimal? @db.Decimal(78, 18)
+  updated_at    DateTime @updatedAt
+  canonical     Boolean  @default(true)
+
+  pair Pair @relation(fields: [chain_id, pair_address], references: [chain_id, address])
+
+  @@id([chain_id, pair_address])
+  @@index([chain_id, block_number(sort: Desc)])
+  @@map("pair_latest")
+}
+
+
+model PairStateSnapshot {
+  chain_id       Int      @db.SmallInt
+  pair_address   Bytes    @db.ByteA
+  block_number   BigInt
+  block_hash     Bytes    @db.ByteA
+  tx_hash        Bytes    @db.ByteA
+  log_index      Int
+  timestamp      Int
+  canonical      Boolean  @default(true)
+  reserve0       Decimal  @db.Decimal(78, 0)
+  reserve1       Decimal  @db.Decimal(78, 0)
+  block_timestamp_last    Int?
+  price0_cumulative_last  Decimal? @db.Decimal(78, 18)
+  price1_cumulative_last  Decimal? @db.Decimal(78, 18)
+  k_last         Decimal? @db.Decimal(78, 18)
+  total_supply   Decimal? @db.Decimal(78, 0)
+
+  pair Pair @relation(fields: [chain_id, pair_address], references: [chain_id, address])
+
+  @@unique([chain_id, block_hash, tx_hash, log_index])
+  @@index([chain_id, pair_address, block_number], map: "pair_snap_pair_block_idx")
+  @@index([chain_id, pair_address, block_number(sort: Desc)], map: "pair_snap_pair_block_desc_idx")
+  @@map("pair_state_snapshots")
+}

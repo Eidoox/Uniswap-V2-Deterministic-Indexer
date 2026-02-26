@@ -1,0 +1,25 @@
+{
+  "name": "uniswapv2-indexer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-grade Uniswap V2 indexer",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build:packages && npm run build:apps",
+    "build:packages": "npm run build -w @uniswapv2-indexer/logger -w @uniswapv2-indexer/config -w @uniswapv2-indexer/constants -w @uniswapv2-indexer/db",
+    "build:apps": "npm run build -w api -w bullmq -w watcher",
+    "api": "npm run start --workspace=apps/api",
+    "bullmq": "npm run start --workspace=apps/bullmq",
+    "watcher": "npm run start --workspace=apps/watcher"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.3"
+  }
+}
