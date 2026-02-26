@@ -1,5 +1,7 @@
-import { logger } from "@uniswapv2-indexer/logger";
+import { createChild } from "@uniswapv2-indexer/logger";
 
 
-console.log("apiiiiiiiiiiiiiiiii");
-logger.info("API starting");
+
+const x = createChild({ name: "John", age: 30, city: "New York" });
+
+x.info("Hello, from api!");
